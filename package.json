@@ -1,0 +1,17 @@
+{
+  "name": "crestplot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "vite build",
+    "start": "vite preview --open"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "7.0.2",
+    "vite": "8.4.3"
+  }
+}

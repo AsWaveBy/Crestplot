@@ -1,0 +1,4 @@
+# 固定换行符，保证不同电脑构建出的文件一致
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
