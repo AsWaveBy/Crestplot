@@ -319,6 +319,8 @@ export interface ChartImage {
   height: number
   /** 以下单位都是 viewBox 的 pt */
   plot: { x: number; y: number; width: number; height: number }
+  /** 坐标轴两端的数值，屏幕上追踪样品时用来换算位置 */
+  range: { xMin: number; xMax: number; yMin: number; yMax: number }
   equation: { x: number; y: number; width: number; height: number } | null
 }
 

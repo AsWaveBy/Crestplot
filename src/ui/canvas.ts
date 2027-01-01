@@ -1,36 +1,44 @@
-// 图纸和上方的工具条：复制图表、下载、图表设置。
+// 曲线：左边是要带回 Word 的那张图，右边是拟合结果、拟合选项和导出。
 import type { ChartImage, ChartOptions } from '../contracts.ts'
 import { defaultChart } from '../data/sheet.ts'
 import { copyChart } from '../export/clipboard.ts'
 import { download } from '../export/files.ts'
 import { chartPng } from '../export/png.ts'
-import { equationText } from '../format.ts'
-import { issueText } from '../i18n/findings.ts'
+import { equationText, interceptText, r2Text, slopeText } from '../format.ts'
+import { twoGroupsText } from '../i18n/findings.ts'
 import { ui } from '../i18n/ui.ts'
 import { axisTitle, symbols } from '../labels.ts'
 import { enableEquationDrag } from '../render/drag.ts'
-import { button, checkbox, field, h, icon, menu, setValue, type Actions, type Component, type View } from './dom.ts'
+import { button, field, h, icon, menu, setValue, toggle, type Actions, type Component, type Toggle, type View } from './dom.ts'
+import { createFitOptions } from './fit-options.ts'
+import { createTrace } from './trace.ts'
 
 type TextOption = 'xTitle' | 'yTitle' | 'xMin' | 'xMax' | 'yMin' | 'yMax'
 type SwitchOption = 'errorBars' | 'showEquation' | 'showUnknowns'
 
 const filename = 'crestplot-standard-curve'
 
-export function createCanvas(actions: Actions, toggleSide: () => void): Component {
+export interface Canvas extends Component {
+  /** 在图上追踪一个样品或标准点 */
+  trace(link: string | null): void
+}
+
+export function createCanvas(actions: Actions): Canvas {
   const t = ui()
   let view: View
   let stopDrag = () => {}
   let shown = ''
 
-  const copyButton = button(t.copyChart, () => void copy(), { icon: 'copy' })
-  const downloadButton = button(t.download, () => {}, { icon: 'download', class: 'btn secondary' })
-  const settingsButton = button(t.chartSettings, () => {}, { icon: 'sliders', class: 'btn secondary' })
-  const hint = h('p', { class: 'word-hint' })
-  const sideButton = button(t.hideSide, toggleSide, { icon: 'panel', class: 'btn quiet side-toggle', iconOnly: true })
-
   function change(patch: Partial<ChartOptions>, key?: string) {
     actions.edit({ ...view.sheet, chart: { ...view.sheet.chart, ...patch } }, key && `chart:${key}`)
   }
+
+  // ---------- 导出 ----------
+
+  const copyButton = button(t.copyChart, () => void copy(), { icon: 'copy' })
+  const downloadButton = button(t.download, () => {}, { icon: 'download', class: 'btn secondary' })
+  const settingsButton = button(t.chartSettings, () => {}, { icon: 'sliders', class: 'btn secondary' })
+  const hint = h('p', { class: 'note' })
 
   async function copy() {
     const chart = view.chart
@@ -59,9 +67,11 @@ export function createCanvas(actions: Actions, toggleSide: () => void): Componen
     }
   }
 
-  const downloads = h('div', { class: 'menu-list' }, ...(['png', 'svg'] as const).map(kind =>
+  const downloads = h('div', {}, ...(['png', 'svg'] as const).map(kind =>
     h('button', { type: 'button', class: 'menu-item', 'data-close': true, onClick: () => void save(kind) },
-      kind === 'png' ? t.downloadPng : t.downloadSvg)))
+      icon('download'), h('span', {}, kind === 'png' ? t.downloadPng : t.downloadSvg))))
+
+  // ---------- 图表设置 ----------
 
   const texts = Object.fromEntries((['xTitle', 'yTitle', 'xMin', 'xMax', 'yMin', 'yMax'] as const).map(key => {
     const input = h('input', {
@@ -72,7 +82,6 @@ export function createCanvas(actions: Actions, toggleSide: () => void): Componen
   })) as Record<TextOption, HTMLInputElement>
   for (const key of ['xMin', 'xMax', 'yMin', 'yMax'] as const) texts[key].placeholder = t.auto
 
-  // 数字没填完或超出范围时不生效，离开输入框后恢复成当前值。
   function numeric(key: 'width' | 'height' | 'fontSize', min: number, max: number) {
     const input = h('input', {
       type: 'number', class: 'input', min, max, step: 1,
@@ -85,40 +94,65 @@ export function createCanvas(actions: Actions, toggleSide: () => void): Componen
     return input
   }
   const sizes = { width: numeric('width', 60, 200), height: numeric('height', 45, 200), fontSize: numeric('fontSize', 6, 18) }
-  const switches: Record<SwitchOption, ReturnType<typeof checkbox>> = {
-    errorBars: checkbox(t.showErrorBars, checked => change({ errorBars: checked })),
-    showEquation: checkbox(t.showEquation, checked => change({ showEquation: checked })),
-    showUnknowns: checkbox(t.showUnknowns, checked => change({ showUnknowns: checked })),
+  const switches: Record<SwitchOption, Toggle> = {
+    showUnknowns: toggle(t.showUnknowns, t.showUnknownsNote, checked => change({ showUnknowns: checked })),
+    showEquation: toggle(t.showEquation, t.showEquationNote, checked => change({ showEquation: checked })),
+    errorBars: toggle(t.showErrorBars, '', checked => change({ errorBars: checked })),
+  }
+  function pair(legend: string, a: HTMLElement, b: HTMLElement) {
+    return h('fieldset', {}, h('legend', { class: 'field-label' }, legend), h('div', { class: 'pair' }, a, b))
   }
   const settings = h('div', { class: 'settings', role: 'group', 'aria-label': t.chartSettings },
-    field(t.axisTitleX, texts.xTitle), field(t.axisTitleY, texts.yTitle),
-    h('p', { class: 'note' }, t.richHint),
-    h('fieldset', {}, h('legend', { class: 'field-label' }, t.rangeX),
-      h('div', { class: 'pair' }, field(t.rangeMin, texts.xMin, 'field inline'), field(t.rangeMax, texts.xMax, 'field inline'))),
-    h('fieldset', {}, h('legend', { class: 'field-label' }, t.rangeY),
-      h('div', { class: 'pair' }, field(t.rangeMin, texts.yMin, 'field inline'), field(t.rangeMax, texts.yMax, 'field inline'))),
-    h('fieldset', {}, h('legend', { class: 'field-label' }, t.frame),
-      h('div', { class: 'pair' }, field(t.frameWidth, sizes.width, 'field inline'), field(t.frameHeight, sizes.height, 'field inline'))),
-    field(t.fontSize, sizes.fontSize, 'field short'),
-    h('div', { class: 'switches' }, switches.errorBars.el, switches.showEquation.el, switches.showUnknowns.el),
-    button(t.resetChart, () => actions.edit({ ...view.sheet, chart: defaultChart() }), { class: 'btn text' }))
+    h('div', { class: 'toggles' }, ...Object.values(switches).map(item => item.el)),
+    h('div', { class: 'settings-group' },
+      field(t.axisTitleX, texts.xTitle),
+      field(t.axisTitleY, texts.yTitle),
+      h('p', { class: 'note' }, t.richHint)),
+    pair(t.rangeX, field(t.rangeMin, texts.xMin, 'field inline'), field(t.rangeMax, texts.xMax, 'field inline')),
+    pair(t.rangeY, field(t.rangeMin, texts.yMin, 'field inline'), field(t.rangeMax, texts.yMax, 'field inline')),
+    pair(t.frame, field(t.frameWidth, sizes.width, 'field inline'), field(t.frameHeight, sizes.height, 'field inline')),
+    field(t.fontSize, sizes.fontSize, 'field half'),
+    button(t.resetChart, () => actions.edit({ ...view.sheet, chart: defaultChart() }), { class: 'btn quiet' }))
 
+  // ---------- 版面 ----------
+
+  const fit = createFitOptions(actions)
+  const trace = createTrace()
+  const fitted = h('dl', { class: 'fitted', 'aria-live': 'polite' })
+  const noR2 = h('p', { class: 'note' })
   const paper = h('div', { class: 'paper' })
-  const blockedList = h('ul', {})
-  const blocked = h('div', { class: 'blocked', role: 'status', tabindex: -1 }, icon('stop'),
-    h('div', {}, h('h2', {}, t.chartBlocked), blockedList, h('p', { class: 'note' }, t.chartBlockedNote)))
-  const detail = h('ol', { class: 'formula-list' })
-  const how = h('details', { class: 'more how' }, h('summary', {}, t.howEquation), h('div', { class: 'more-body' }, detail))
-  const dragTip = h('p', { class: 'note drag-tip' }, t.dragTip)
 
-  const el = h('section', { class: 'canvas', 'aria-label': t.canvas },
-    h('div', { class: 'toolbar' }, sideButton,
-      h('div', { class: 'capsule' }, hint, copyButton, menu(downloadButton, downloads), menu(settingsButton, settings))),
-    paper, blocked, h('div', { class: 'under-paper' }, how, dragTip))
+  const detail = h('ol', { class: 'formula-list' })
+  const lines = h('div', { class: 'steps-text' })
+  const how = h('div', { class: 'working' },
+    h('details', {}, h('summary', {}, icon('chevron'), t.howEquation), h('div', { class: 'sheet' }, detail)),
+    h('details', {}, h('summary', {}, icon('chevron'), t.steps), h('div', { class: 'sheet' }, lines)))
+
+  const figure = h('div', { class: 'figure' },
+    paper,
+    h('div', { class: 'rail' },
+      h('div', { class: 'rail-group' }, h('div', {}, fitted, noR2), fit.el),
+      h('div', { class: 'rail-group export' },
+        copyButton,
+        h('div', { class: 'pair' }, menu(downloadButton, downloads), menu(settingsButton, settings)),
+        hint)))
+
+  const axes = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  axes.setAttribute('viewBox', '0 0 160 120')
+  axes.setAttribute('aria-hidden', 'true')
+  const frame = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  frame.setAttribute('d', 'M16 8v96h136M16 80h4M16 56h4M16 32h4M44 104v-4M72 104v-4M100 104v-4M128 104v-4')
+  const ghost = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  ghost.setAttribute('d', 'M16 96 140 20')
+  ghost.setAttribute('class', 'ghost')
+  axes.append(frame, ghost)
+  const emptyText = h('p', {})
+  const empty = h('div', { class: 'curve-empty' }, axes, emptyText)
+
+  const el = h('section', { class: 'curve', 'aria-label': t.canvas }, figure, how, empty)
 
   function draw(chart: ChartImage) {
     stopDrag()
-    // svg 字符串由 buildChart 生成，用户文字已经转义；这里按 XML 解析，不走 innerHTML。
     const parsed = new DOMParser().parseFromString(chart.svg, 'image/svg+xml')
     const svg = document.importNode(parsed.documentElement, true) as unknown as SVGSVGElement
     svg.removeAttribute('width')
@@ -127,35 +161,47 @@ export function createCanvas(actions: Actions, toggleSide: () => void): Componen
     svg.setAttribute('aria-label', t.chartAlt(view.analysis.curve
       ? equationText(view.analysis.curve, symbols(view.sheet.labels)) : ''))
     const focused = paper.contains(document.activeElement)
-    paper.replaceChildren(svg)
-    paper.style.aspectRatio = `${chart.width} / ${chart.height}`
-    paper.style.setProperty('--ratio', String(chart.width / chart.height))
-    stopDrag = enableEquationDrag(svg, chart, t.dragEquation, equation => change({ equation }, 'equation'))
+    paper.replaceChildren(svg, trace.el)
+    figure.style.setProperty('--ratio', String(chart.width / chart.height))
+    stopDrag = enableEquationDrag(svg, chart, t.dragEquation, position => change({ equation: position }, 'equation'))
     if (focused) paper.querySelector<SVGElement>('[tabindex]')?.focus({ preventScroll: true })
   }
 
   function update(next: View) {
     view = next
     const { sheet, analysis, chart, steps } = view
-    paper.hidden = !chart
-    blocked.hidden = !!chart
-    if (chart) {
-      // 图没有变化就不重画，拖动和焦点不受影响。
-      if (chart.svg !== shown) draw(chart)
-    } else {
+    const { curve } = analysis
+    figure.hidden = !chart
+    how.hidden = !chart || !steps
+    empty.hidden = !!chart
+    emptyText.textContent = analysis.issues.some(issue => 'ref' in issue) ? t.curveBlocked : t.curveEmpty
+    if (chart && chart.svg !== shown) draw(chart)
+    if (!chart) {
       stopDrag()
       paper.replaceChildren()
-      blockedList.replaceChildren(...analysis.issues.map(issue => h('li', {}, h('p', {}, issueText(issue)),
-        'ref' in issue && button(t.goToCell, () => actions.jump(issue.ref), { class: 'btn text' }))))
     }
     shown = chart?.svg ?? ''
+    trace.update(view)
+    fit.update(view)
+
+    if (curve) {
+      const { slope, intercept, origin, r2 } = curve.fit
+      const row = (name: (Node | string)[], value: string) => h('div', {}, h('dt', {}, ...name), h('dd', {}, value))
+      fitted.replaceChildren(
+        row([`${t.slope} `, h('var', {}, 'a')], slopeText(slope)),
+        row([`${t.intercept} `, h('var', {}, 'b')], origin ? t.interceptFixed : interceptText(intercept, curve.maxReading - curve.subtracted)),
+        row([h('var', {}, 'R'), '²'], r2 === null ? '—' : r2Text(r2)))
+      noR2.textContent = r2 !== null ? '' : origin ? t.r2Origin : curve.groups.length === 2 ? twoGroupsText() : ''
+      noR2.hidden = !noR2.textContent
+    }
 
     copyButton.disabled = downloadButton.disabled = !chart
-    copyButton.className = sheet.kind === 'personal' ? 'btn primary' : 'btn secondary'
+    // 每屏一个主按钮：还没算出样品时，主按钮是答案区里的下一步
+    const ready = sheet.kind === 'personal' && analysis.unknowns.some(item => item.status === 'ok')
+    copyButton.className = `btn ${ready ? 'primary' : 'secondary'}`
     hint.textContent = t.wordWidth(String(Number((sheet.chart.width / 10).toFixed(1))))
-    how.hidden = !steps
-    dragTip.hidden = !chart?.equation
     detail.replaceChildren(...(steps?.detail ?? []).map(line => h('li', {}, line)))
+    lines.replaceChildren(...(steps?.lines ?? []).map(line => h('p', {}, line)))
 
     for (const [key, input] of Object.entries(texts)) setValue(input, sheet.chart[key as TextOption])
     texts.xTitle.placeholder = axisTitle({ ...sheet, chart: { ...sheet.chart, xTitle: '' } }, 'x')
@@ -166,5 +212,5 @@ export function createCanvas(actions: Actions, toggleSide: () => void): Componen
     for (const [key, item] of Object.entries(switches)) item.input.checked = sheet.chart[key as SwitchOption]
   }
 
-  return { el, update }
+  return { el, update, trace: trace.show }
 }

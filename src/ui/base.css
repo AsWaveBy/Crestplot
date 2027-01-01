@@ -7,6 +7,14 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/instrument-serif-latin-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 400 700;
@@ -15,29 +23,55 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* 颜色取自 Aswaveby 颜色规范的浅色部分，组件里只用这些变量名。 */
+/* 色值取自 品牌/颜色设计.pdf。组件只用下面的语义变量，不直接用色阶。 */
 :root {
   color-scheme: light;
+
+  --ocean-50: #EEF8FF;
+  --ocean-100: #DBF0FF;
+  --ocean-300: #8ECBFF;
+  --ocean-500: #007AE9;
+  --ocean-600: #0067CE;
+  --ocean-700: #0451B0;
+  --ocean-900: #05206C;
+  --surf-400: #2BD1FE;
+  --surf-500: #05C9F9;
+  --mist-100: #F0F4F8;
+  --mist-200: #E0E7EE;
+  --mist-300: #CDD5DF;
+  --mist-500: #788593;
+  --mist-600: #5D6B79;
+  --kelp-50: #D6F9ED;
+  --kelp-400: #00C09B;
+  --kelp-700: #00755D;
+  --sand-50: #FFF0D7;
+  --sand-400: #F9B73F;
+  --sand-700: #8A5619;
+  --coral-50: #FFEBE9;
+  --coral-400: #F07F77;
+  --coral-700: #BA3630;
+
   --surface: #FFFFFF;
-  --surface-alt: #EEF8FF;
-  --surface-sunken: #F0F4F8;
-  --ink: #05206C;
-  --ink-muted: #5D6B79;
-  --line: #E0E7EE;
-  --control-border: #788593;
-  --brand: #0067CE;
-  --brand-hover: #0451B0;
-  --brand-soft: #DBF0FF;
+  --surface-alt: var(--ocean-50);
+  --surface-sunken: var(--mist-100);
+  --ink: var(--ocean-900);
+  --ink-muted: var(--mist-600);
+  --line: var(--mist-200);
+  --control-border: var(--mist-500);
+  --brand: var(--ocean-600);
+  --brand-hover: var(--ocean-700);
+  --brand-soft: var(--ocean-100);
+  --brand-deep: var(--ocean-900);
   --on-brand: #FFFFFF;
-  --brand-deep: #05206C;
-  --accent: #05C9F9;
-  --focus-ring: #007AE9;
-  --success: #00755D;
-  --success-soft: #D6F9ED;
-  --warning: #8A5619;
-  --warning-soft: #FFF0D7;
-  --danger: #BA3630;
-  --danger-soft: #FFEBE9;
+  --link: var(--ocean-600);
+  --accent: var(--surf-500);
+  --focus-ring: var(--ocean-500);
+  --success: var(--kelp-700);
+  --success-soft: var(--kelp-50);
+  --warning: var(--sand-700);
+  --warning-soft: var(--sand-50);
+  --danger: var(--coral-700);
+  --danger-soft: var(--coral-50);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -46,25 +80,60 @@
   --space-5: 40px;
   --space-6: 64px;
 
-  --font-ui: "Figtree", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Consolas, "Microsoft YaHei UI", monospace;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 28px;
 
-  font: 400 14px/1.6 var(--font-ui);
+  /* 阴影只给浮在页面上面的东西：菜单、对话框、提示条 */
+  --shadow-md: 0 2px 6px rgb(5 32 108 / 0.08), 0 16px 40px -8px rgb(5 32 108 / 0.24);
+
+  --font-ui: "Figtree", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  /* 只用于公式里的变量 */
+  --font-math: "Instrument Serif", "Times New Roman", "Songti SC", Georgia, serif;
+  /* 只用于原始粘贴内容和代入数字的算式 */
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Microsoft YaHei UI", monospace;
+  /* Figtree 没有 X̄ 上面的横线 */
+  --font-formula: "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  font: 400 15px/1.6 var(--font-ui);
   color: var(--ink);
   background: var(--surface);
   accent-color: var(--brand);
   caret-color: var(--brand);
+  scrollbar-color: var(--mist-300) transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 深海色块里同一批变量换成深色值 */
+.deep {
+  --ink: #FFFFFF;
+  --ink-muted: var(--mist-300);
+  --line: rgb(255 255 255 / 0.16);
+  --link: var(--ocean-300);
+  --focus-ring: var(--surf-400);
+  --success: var(--kelp-400);
+  --warning: var(--sand-400);
+  --danger: var(--coral-400);
+  color: var(--ink);
+  background: var(--brand-deep);
+  scrollbar-color: rgb(255 255 255 / 0.3) transparent;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body, h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
-ul, ol { padding: 0; list-style: none; }
-h1, h2, h3 { font-weight: 650; line-height: 1.3; }
+body, h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset { margin: 0; }
+ul, ol, fieldset { padding: 0; }
+ul, ol { list-style: none; }
+fieldset { min-width: 0; border: 0; }
+h1, h2, h3 { font-weight: 650; line-height: 1.3; text-wrap: balance; }
+:lang(en) h1, :lang(en) h2 { letter-spacing: -0.015em; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: not-allowed; }
-a { color: var(--brand); }
-a:hover { color: var(--brand-hover); }
+a { color: var(--link); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-::selection { color: var(--ink); background: var(--brand-soft); }
+::selection { color: var(--ocean-900); background: var(--ocean-100); }
+::placeholder { color: var(--ink-muted); opacity: 1; }

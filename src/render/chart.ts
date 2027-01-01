@@ -367,16 +367,16 @@ export function buildChart(sheet: Sheet, analysis: Analysis): ChartImage | null 
     const eqLine1 = equationText(curve, sym)
     const eqLine2 = fit.r2 !== null ? `R² = ${r2Text(fit.r2)}` : null
     const eqFontSize = fontSize * 0.95
-    const lineH = eqFontSize * 1.35
-    const padX = eqFontSize * 0.45
-    const padY = eqFontSize * 0.35
+    const lineH = eqFontSize * 1.38
+    const padX = eqFontSize * 0.55
+    const padY = eqFontSize * 0.42
 
     const w1 = estimateRichWidth(eqLine1, eqFontSize)
     const w2 = eqLine2 ? estimateWidth(eqLine2, eqFontSize) : 0
     const boxW = Math.min(plot.width, Math.max(w1, w2) + padX * 2)
     const boxH = Math.min(plot.height, (eqLine2 ? lineH * 2 : lineH) + padY * 2)
 
-    const inset = Math.max(8, fontSize * 0.85)
+    const inset = Math.max(9, fontSize * 0.95)
     let eqX: number
     let eqY: number
     if (sheet.chart.equation) {
@@ -398,7 +398,7 @@ export function buildChart(sheet: Sheet, analysis: Analysis): ChartImage | null 
 
     parts.push(`  <g data-part="equation" transform="translate(${num(eqX)}, ${num(eqY)})">`)
     parts.push(
-      `    <rect x="0" y="0" width="${num(boxW)}" height="${num(boxH)}" fill="${style.paper}" fill-opacity="0.85"/>`,
+      `    <rect x="0" y="0" width="${num(boxW)}" height="${num(boxH)}" rx="2" fill="${style.paper}" fill-opacity="0.88"/>`,
     )
     parts.push(
       `    <text x="${num(padX)}" y="${num(padY + eqFontSize * 0.92)}" font-size="${num(eqFontSize)}">${equationSvgLine(eqLine1, sym)}</text>`,
@@ -418,6 +418,7 @@ export function buildChart(sheet: Sheet, analysis: Analysis): ChartImage | null 
     width: widthMm,
     height: heightMm,
     plot,
+    range: { xMin: xTicks.min, xMax: xTicks.max, yMin: yTicks.min, yMax: yTicks.max },
     equation: equationBox,
   }
 }

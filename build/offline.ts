@@ -42,7 +42,7 @@ async function writeManifest(outDir: string): Promise<void> {
     display: 'standalone',
     icons,
     background_color: '#ffffff',
-    theme_color: '#05206c',
+    theme_color: '#ffffff',
   }))
 }
 
@@ -56,6 +56,7 @@ async function staticFiles(outDir: string): Promise<string[]> {
     'LICENSE.txt',
     'THIRD_PARTY_NOTICES.md',
     'licenses/Figtree-OFL.txt',
+    'licenses/Instrument-Serif-OFL.txt',
     'licenses/JetBrains-Mono-OFL.txt',
     'licenses/vite.md',
   ])
@@ -88,7 +89,6 @@ export async function writeOffline(outDir: string): Promise<void> {
   await writeManifest(outDir)
   const files: Record<string, string> = {}
   for (const path of await staticFiles(outDir)) {
-    // 静态托管会把 /index.html 规范化到 /。
     const url = path === 'index.html' ? '/' : '/' + path
     files[url] = integrity(await readFile(join(outDir, path)))
   }

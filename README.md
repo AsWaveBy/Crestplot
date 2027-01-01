@@ -8,7 +8,7 @@ English · [简体中文](./README.zh-CN.md)
 
 No account or installation is required. Your data stays in your browser. The page requests static files from this site to load, prepare offline access and check for updates, and the hosting provider can see those visits. The interface is available in English and Simplified Chinese.
 
-![Crestplot with a synthetic iron calibration: the data table on the left, the calibration chart on the right, and a result of 8.7 ± 0.3 mg/L next to a note that the dilution factor was not applied](./assets/workspace-en.png)
+![Crestplot with a synthetic iron calibration: data tables on the left; on the right, a result of 8.7 ± 0.3 mg/L with a note that the dilution factor was not applied, above the calibration chart](./assets/workspace-en.png)
 
 ## Try it
 
@@ -36,7 +36,7 @@ Weighted regression, nonlinear fits and automatic outlier removal are not includ
 
 Crestplot saves one worksheet in this browser. Clearing site data, or switching browser or computer, means you won't see it any more. **Download backup** gives you an unencrypted `.crestplot` file with everything you entered, including sample names.
 
-Once the page says offline files are ready, you can reopen the same address without a connection.
+Open the save menu in the top bar. When it says **Ready for offline use**, the same address opens without a connection.
 
 ## Run locally
 

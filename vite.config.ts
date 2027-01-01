@@ -4,7 +4,6 @@ import { writeOffline } from './build/offline.ts'
 
 const local = { host: 'localhost', port: 4174, strictPort: true }
 const publicDir = 'node_modules/.crestplot-assets'
-// 左栏底部显示为「v0.1 公测」/「v0.1 beta」。
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
 const versionLabel = 'v' + version.split('.').slice(0, 2).join('.')
 
@@ -14,7 +13,7 @@ export default defineConfig(({ isPreview }): UserConfig => {
     mkdirSync(`${publicDir}/licenses`, { recursive: true })
     cpSync('LICENSE', `${publicDir}/LICENSE.txt`)
     cpSync('THIRD_PARTY_NOTICES.md', `${publicDir}/THIRD_PARTY_NOTICES.md`)
-    for (const font of ['Figtree', 'JetBrains-Mono']) {
+    for (const font of ['Figtree', 'Instrument-Serif', 'JetBrains-Mono']) {
       cpSync(`src/assets/fonts/${font}-OFL.txt`, `${publicDir}/licenses/${font}-OFL.txt`)
     }
     cpSync('node_modules/vite/LICENSE.md', `${publicDir}/licenses/vite.md`)

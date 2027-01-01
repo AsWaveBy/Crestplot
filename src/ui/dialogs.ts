@@ -1,8 +1,8 @@
 // 对话框：粘贴、列预览、恢复、清除、使用说明。关闭后焦点回到打开它的按钮。
 import type { BackupPreview, ColumnRole, PasteChoice, PastePlan } from '../contracts.ts'
 import { planPaste } from '../data/columns.ts'
-import { pasteQuestionText } from '../i18n/findings.ts'
 import { lang } from '../i18n/core.ts'
+import { pasteQuestionText } from '../i18n/findings.ts'
 import { ui } from '../i18n/ui.ts'
 import { button, checkbox, h, icon } from './dom.ts'
 
@@ -11,8 +11,9 @@ function openDialog(title: string, body: (Node | string)[], buttons: HTMLElement
   const t = ui()
   document.querySelector('dialog.dialog')?.remove()
   const opener = document.activeElement
-  const dialog = h('dialog', { class: `dialog ${className}`, 'aria-labelledby': 'dialog-title' },
-    h('div', { class: 'dialog-head' }, h('h2', { id: 'dialog-title' }, title),
+  const dialog = h('dialog', { class: `dialog ${className}`.trim(), 'aria-labelledby': 'dialog-title' },
+    h('div', { class: 'dialog-head' },
+      h('h2', { id: 'dialog-title' }, title),
       button(t.close, () => dialog.close(), { icon: 'remove', class: 'btn quiet', iconOnly: true })),
     h('div', { class: 'dialog-body' }, ...body),
     h('div', { class: 'dialog-actions' }, ...buttons))
@@ -30,7 +31,6 @@ export function pasteDialog(replacesPersonal: boolean, use: (text: string) => st
   const error = h('p', { class: 'bad', role: 'alert', hidden: true })
   const area = h('textarea', {
     class: 'input paste-area', rows: 8, 'aria-label': t.pasteArea, placeholder: t.pasteExample, spellcheck: 'false',
-    // 粘贴后直接识别，不用再点按钮。
     onPaste: () => { setTimeout(submit) },
   })
   function submit() {
@@ -40,10 +40,13 @@ export function pasteDialog(replacesPersonal: boolean, use: (text: string) => st
     error.hidden = false
   }
   openDialog(t.pasteTitle, [
-    h('p', {}, t.pasteBody), area, error,
+    h('p', {}, t.pasteBody),
+    area,
+    error,
     ...(replacesPersonal ? [h('p', { class: 'note' }, t.pasteReplaces)] : []),
   ], [
-    button(t.pasteBlank, blank, { class: 'btn text' }),
+    button(t.pasteBlank, blank, { class: 'btn quiet' }),
+    button(t.cancel, () => closeDialog(), { class: 'btn secondary' }),
     button(t.pasteUse, submit, { class: 'btn primary' }),
   ])
   area.focus()
@@ -69,14 +72,13 @@ export function previewDialog(initial: PastePlan, use: (plan: PastePlan, choice:
 
   function render() {
     header.input.checked = plan.hasHeader
-    questions.replaceChildren(...plan.questions.map(question => h('li', {}, pasteQuestionText(question))))
+    questions.replaceChildren(...plan.questions.map(question => h('li', {}, icon('alert'), h('span', {}, pasteQuestionText(question)))))
     const cells = plan.columns.map((column, i) => {
       const name = column.header || t.columnN(i + 1)
       const select = h('select', {
         class: 'input', 'aria-label': t.roleOf(name),
         onChange: () => {
           roles[i] = select.value as ColumnRole
-          // 只能有一列浓度，新选的顶替原来的。
           if (roles[i] === 'x') roles = roles.map((role, k) => k !== i && role === 'x' ? 'y' : role)
           render()
           host.querySelectorAll('select')[i]?.focus()
@@ -87,7 +89,7 @@ export function previewDialog(initial: PastePlan, use: (plan: PastePlan, choice:
         h('td', { class: 'examples' }, column.examples.join('  ')))
     })
     host.replaceChildren(h('table', { class: 'preview' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t.tabData), h('th', { scope: 'col' }, t.previewRole), h('th', { scope: 'col' }, t.previewExample))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t.previewColumn), h('th', { scope: 'col' }, t.previewRole), h('th', { scope: 'col' }, t.previewExample))),
       h('tbody', {}, ...cells)))
     const ready = roles.filter(role => role === 'x').length === 1 && roles.includes('y')
     need.hidden = ready
@@ -116,7 +118,7 @@ export function restoreDialog(preview: BackupPreview, use: () => void): void {
 export function clearDialog(backup: () => void, clear: () => void): void {
   const t = ui()
   openDialog(t.clearTitle, [h('p', {}, t.clearBody)], [
-    button(t.backup, backup, { icon: 'download', class: 'btn text' }),
+    button(t.backup, backup, { icon: 'download', class: 'btn quiet' }),
     button(t.cancel, closeDialog, { class: 'btn secondary' }),
     button(t.clearUse, clear, { class: 'btn danger' }),
   ])
@@ -126,6 +128,7 @@ export function helpDialog(): void {
   const t = ui()
   openDialog(t.helpTitle, [
     h('ol', { class: 'help-list' }, ...t.helpItems.split('\n').map(item => h('li', {}, item))),
-    h('p', {}, t.helpMethod), h('p', {}, t.helpStorage),
-  ], [button(t.close, closeDialog, { class: 'btn primary' })])
+    h('p', { class: 'note' }, t.helpMethod),
+    h('p', { class: 'note' }, t.helpStorage),
+  ], [button(t.close, closeDialog, { class: 'btn primary' })], 'wide')
 }

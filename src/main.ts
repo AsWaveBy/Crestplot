@@ -1,11 +1,11 @@
-import type { Analysis, CellRef, PasteChoice, PastePlan, SaveState, Sheet } from './contracts.ts'
+import type { Analysis, CellRef, Lang, PasteChoice, PastePlan, SaveState, Sheet } from './contracts.ts'
 import { planPaste } from './data/columns.ts'
 import { History } from './data/history.ts'
 import { readGrid } from './data/parse.ts'
-import { emptySheet, pasteStandardCells, pasteUnknownCells, sheetFromPaste } from './data/sheet.ts'
-import { calculationSteps } from './export/steps.ts'
+import { emptySheet, isBlank, pasteStandardCells, pasteUnknownCells, sheetFromPaste } from './data/sheet.ts'
 import { download } from './export/files.ts'
-import { onLang } from './i18n/core.ts'
+import { calculationSteps } from './export/steps.ts'
+import { lang, onLang, setLang } from './i18n/core.ts'
 import { initLang } from './i18n/dom.ts'
 import { ui } from './i18n/ui.ts'
 import logo from './logo.svg'
@@ -16,12 +16,11 @@ import { ironSample } from './samples/iron.ts'
 import { Autosave } from './storage/autosave.ts'
 import { decodeBackup, encodeBackup } from './storage/backup.ts'
 import { loadDraft } from './storage/draft.ts'
-import { createCanvas } from './ui/canvas.ts'
+import { createCanvas, type Canvas } from './ui/canvas.ts'
 import { clearDialog, closeDialog, helpDialog, pasteDialog, previewDialog, restoreDialog } from './ui/dialogs.ts'
 import { button, findCell, h, icon, type Actions, type Component, type View } from './ui/dom.ts'
-import { createFitOptions } from './ui/fit-options.ts'
-import { createFooter, type Footer } from './ui/footer.ts'
 import { createResults } from './ui/results.ts'
+import { createSave, type Save } from './ui/save.ts'
 import { createStandards } from './ui/standards.ts'
 import { createUnknowns, type Unknowns } from './ui/unknowns.ts'
 
@@ -43,10 +42,15 @@ const toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite'
 document.body.append(toasts)
 
 let app: HTMLElement
-let footer: Footer
+let undoButton: HTMLButtonElement
+let redoButton: HTMLButtonElement
+let save: Save
+let canvas: Canvas
 let unknowns: Unknowns
 let parts: Component[] = []
 let source: { update(view: View): void }
+/** 重绘后把追踪的高亮补回去 */
+let relink = () => {}
 let tab: 'data' | 'chart' = 'chart'
 let side: 'open' | 'closed' = 'open'
 
@@ -56,7 +60,7 @@ function history(): History {
 
 function onSave(state: SaveState) {
   saveState = state
-  footer?.save(state, viewing === 'sample')
+  save?.save(state, viewing === 'sample')
 }
 
 // ---------- 状态变化 ----------
@@ -68,7 +72,6 @@ function commit(next: Sheet, key?: string) {
   if (viewing === 'mine') autosave.schedule(next)
   else if (!sampleTouched) {
     sampleTouched = true
-    // 左栏顶部也有这句话，但用户可能已经滚到下面了。
     toast(ui().sampleNote, 'note')
   }
   render()
@@ -108,11 +111,10 @@ function replaceFromText(text: string): string | null {
 }
 
 /** 单元格里的粘贴。一格内容交给浏览器原生处理，返回 false。 */
-function pasteCells(text: string, apply: (grid: string[][]) => Sheet): boolean {
+function pasteCells(text: string, apply: (grid: string[][]) => Sheet, whole = false): boolean {
   const grid = readGrid(text)
   if (!grid || (grid.length === 1 && grid[0].length === 1)) return false
-  // 在示例上粘贴自己的数据，整表替换。
-  if (viewing === 'sample') replaceFromText(text)
+  if (viewing === 'sample' || whole) replaceFromText(text)
   else commit(apply(grid))
   return true
 }
@@ -145,7 +147,7 @@ function startBlank() {
 function skipTo(place: 'unknowns' | 'results') {
   setTab(place === 'unknowns' ? 'data' : 'chart')
   if (place === 'unknowns') setSide('open')
-  const target = place === 'unknowns' ? '.unknown-grid input' : '.results:not([hidden]) h2, .blocked:not([hidden])'
+  const target = place === 'unknowns' ? '.unknown-grid input' : '#results-title'
   app.querySelector<HTMLElement>(target)?.focus()
 }
 
@@ -156,7 +158,7 @@ const actions: Actions = {
   openPaste() {
     pasteDialog(!!mine, replaceFromText, startBlank)
   },
-  pasteStandard: (text, row, col) => pasteCells(text, grid => pasteStandardCells(history().current, row, col, grid)),
+  pasteStandard: (text, row, col) => pasteCells(text, grid => pasteStandardCells(history().current, row, col, grid), isBlank(history().current)),
   pasteUnknown: (text, row, field) => pasteCells(text, grid => pasteUnknownCells(history().current, row, field, grid)),
   showSample() {
     viewing = 'sample'
@@ -246,38 +248,56 @@ function setSide(next: 'open' | 'closed') {
   toggle?.setAttribute('aria-expanded', String(next === 'open'))
 }
 
-/** 数据来源条：看示例时主按钮是「粘贴我的数据」，有个人数据时退为次要按钮。 */
+/** 左栏顶部：看示例时说明这是什么、怎么换成自己的数据；有个人数据后只留一行。 */
 function createSource() {
   const t = ui()
-  const row = h('div', { class: 'source-row' })
-  const undo = button(t.undo, actions.undo, { icon: 'undo', class: 'btn quiet', iconOnly: true })
-  const redo = button(t.redo, actions.redo, { icon: 'redo', class: 'btn quiet', iconOnly: true })
-  const tools = h('div', { class: 'history' }, undo, redo)
-  const note = h('div', { class: 'note' })
-  const el = h('div', { class: 'source' }, row, note)
+  const el = h('div', { class: 'source' })
   let shown = ''
+  const replace = button(t.replaceData, actions.openPaste, { icon: 'paste', class: 'btn secondary' })
   return {
     el,
     update(view: View) {
-      const state = `${view.sheet.kind}:${view.canReturn}:${sampleTouched}`
-      undo.disabled = !view.canUndo
-      redo.disabled = !view.canRedo
+      const state = view.sheet.kind === 'personal' ? 'mine' : view.canReturn ? 'sample-return' : 'sample'
+      replace.hidden = state === 'mine' && isBlank(view.sheet)
       if (state === shown) return
       shown = state
-      const paste = view.sheet.kind === 'sample' && !view.canReturn
-      row.replaceChildren(...(view.sheet.kind === 'sample'
-        ? [h('span', { class: 'tag' }, t.sampleTag),
-            view.canReturn
-              ? button(t.backToMine, actions.returnToMine, { class: 'btn primary' })
-              : button(t.pasteMine, actions.openPaste, { icon: 'paste', class: 'btn primary' })]
-        : [button(t.replaceData, actions.openPaste, { icon: 'paste', class: 'btn secondary' }),
-            button(t.viewSample, actions.showSample, { class: 'btn text' })]), tools)
-      // 直接在示例上手填数据的人，要马上知道改动不会保存，以及该去哪里填。
-      note.replaceChildren(h('p', {}, paste && !sampleTouched ? t.pasteHint : t.sampleNote),
-        ...(paste && sampleTouched ? [button(t.pasteBlank, startBlank, { class: 'btn text' })] : []))
-      note.hidden = view.sheet.kind === 'personal'
+      el.className = `source is-${state}`
+      if (state === 'mine') {
+        el.replaceChildren(h('h1', {}, t.mineTitle), h('div', { class: 'source-actions' },
+          button(t.viewSample, actions.showSample, { class: 'btn quiet' }),
+          replace))
+      } else if (state === 'sample-return') {
+        el.replaceChildren(h('h1', {}, t.sampleTitle), h('p', {}, t.sampleReturn), h('div', { class: 'source-actions' },
+          button(t.backToMine, actions.returnToMine, { class: 'btn primary' })))
+      } else {
+        el.replaceChildren(h('h1', {}, t.headline), h('p', {}, t.sampleIntro, h('span', { class: 'keyboard-only' }, t.sampleIntroPaste)), h('div', { class: 'source-actions' },
+          button(t.pasteMine, actions.openPaste, { icon: 'paste', class: 'btn primary' }),
+          button(t.startBlank, startBlank, { class: 'btn quiet' })))
+      }
     },
   }
+}
+
+/** 指着或正在编辑样品、标准样的某一行时，图上追踪它，左右两边的对应行一起亮起来。 */
+function followPointer() {
+  let hovered: string | null = null
+  let focused: string | null = null
+  const linkOf = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLElement>('[data-link]')?.dataset.link ?? null : null
+  function show() {
+    const link = hovered ?? focused
+    canvas.trace(link)
+    for (const item of app.querySelectorAll<HTMLElement>('[data-link]')) item.classList.toggle('is-linked', item.dataset.link === link)
+  }
+  relink = show
+  app.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch') return
+    hovered = linkOf(event.target)
+    show()
+  })
+  app.addEventListener('pointerleave', () => { hovered = null; show() })
+  app.addEventListener('focusin', event => { focused = linkOf(event.target); show() })
+  app.addEventListener('focusout', () => { focused = null; show() })
 }
 
 /** 切换语言时整页重建。数据都在 history 里，不会丢。 */
@@ -288,9 +308,8 @@ function build() {
   const sourceBar = createSource()
   source = sourceBar
   unknowns = createUnknowns(actions)
+  canvas = createCanvas(actions)
   const standards = createStandards(actions)
-  const fit = createFitOptions(actions)
-  const canvas = createCanvas(actions, () => setSide(side === 'open' ? 'closed' : 'open'))
   const results = createResults(actions, () => {
     setTab('data')
     setSide('open')
@@ -300,38 +319,56 @@ function build() {
     setSide('open')
     unknowns.revealCurve(rowId)
   })
-  parts = [standards, fit, unknowns, canvas, results]
-  footer = createFooter({
+  parts = [standards, unknowns, results, canvas]
+  save = createSave({
     retrySave: () => autosave.retry(),
     takeTheirs,
     keepMine: () => void autosave.keepMine(),
     backup: () => void backup(),
     restore: file => void restore(file),
     clear: clearDraft,
-    help: helpDialog,
   })
-  const tabs = h('nav', { class: 'tabs', 'aria-label': t.tabsLabel },
-    h('div', { class: 'segmented' }, ...(['data', 'chart'] as const).map(value =>
-      h('button', { type: 'button', 'data-value': value, onClick: () => setTab(value) }, value === 'data' ? t.tabData : t.tabChart))))
+  undoButton = button(t.undo, actions.undo, { icon: 'undo', class: 'btn quiet', iconOnly: true })
+  redoButton = button(t.redo, actions.redo, { icon: 'redo', class: 'btn quiet', iconOnly: true })
+
+  const other: Lang = lang() === 'zh' ? 'en' : 'zh'
+  const language = h('button', {
+    type: 'button', class: 'btn quiet', 'data-focus': 'lang', 'aria-label': t.switchLang, title: t.switchLang, onClick: () => setLang(other),
+  }, h('span', { lang: other === 'zh' ? 'zh-CN' : 'en' }, other === 'zh' ? '中文' : 'EN'))
 
   app = h('div', { class: 'app' },
     h('nav', { class: 'skip', 'aria-label': t.skipLabel },
-      button(t.skipUnknowns, () => skipTo('unknowns'), { class: 'btn secondary' }),
-      button(t.skipResults, () => skipTo('results'), { class: 'btn secondary' })),
-    h('header', { class: 'masthead' },
-      h('div', { class: 'brand' }, h('img', { src: logo, alt: '', width: 32, height: 32 }), 'Crestplot'),
-      h('div', { class: 'pitch' }, h('h1', {}, t.tagline), h('p', {}, t.subline)),
-      h('p', { class: 'privacy', title: t.privacy }, icon('lock'), h('span', {}, t.privacy))),
-    h('aside', { class: 'side', 'aria-label': t.sideLabel }, sourceBar.el, tabs, standards.el, fit.el, unknowns.el, footer.el),
-    h('main', { class: 'desk' }, h('div', { class: 'desk-inner' }, canvas.el, results.el)))
+      button(t.skipUnknowns, () => skipTo('unknowns'), { class: 'btn primary' }),
+      button(t.skipResults, () => skipTo('results'), { class: 'btn primary' })),
+    h('header', { class: 'topbar' },
+      h('div', { class: 'brand' },
+        h('img', { src: logo, alt: '', width: 32, height: 32 }),
+        h('span', { class: 'brand-name' }, 'Crestplot'),
+        h('small', {}, t.beta)),
+      h('div', { class: 'topbar-tools' },
+        button('', () => setSide(side === 'open' ? 'closed' : 'open'), { icon: 'panel', class: 'btn quiet side-toggle', iconOnly: true }),
+        undoButton, redoButton),
+      h('div', { class: 'topbar-tools is-end' },
+        save.el,
+        h('button', { type: 'button', class: 'btn quiet help', 'aria-label': t.help, onClick: helpDialog }, icon('help'), h('span', {}, t.help)),
+        language)),
+    save.notice,
+    sourceBar.el,
+    h('nav', { class: 'tabs', 'aria-label': t.tabsLabel }, ...(['data', 'chart'] as const).map(value =>
+      h('button', { type: 'button', 'data-value': value, onClick: () => setTab(value) }, value === 'data' ? t.tabData : t.tabChart))),
+    h('aside', { class: 'side', 'aria-label': t.sideLabel }, standards.el, unknowns.el,
+      h('p', { class: 'maker' }, `Crestplot ${__VERSION__} · `,
+        h('a', { href: 'https://aswaveby.com/', target: '_blank', rel: 'noopener noreferrer' }, t.maker))),
+    h('main', { class: 'desk' }, results.el, canvas.el))
   root.replaceChildren(app)
+  followPointer()
   setTab(tab)
   setSide(side)
   render()
-  footer.save(saveState, viewing === 'sample')
-  footer.offline(offlineText())
-  footer.offlineRetry(offlineRetry)
-  footer.offlineUpdate(offlineUpdate)
+  save.save(saveState, viewing === 'sample')
+  save.offline(offlineText())
+  save.offlineRetry(offlineRetry)
+  save.offlineUpdate(offlineUpdate)
   if (focus) app.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true })
 }
 
@@ -347,8 +384,11 @@ function render() {
     canRedo: current.canRedo,
     canReturn: viewing === 'sample' && !!mine,
   }
+  undoButton.disabled = !view.canUndo
+  redoButton.disabled = !view.canRedo
   source.update(view)
   for (const part of parts) part.update(view)
+  relink()
 }
 
 // ---------- 全局事件 ----------
@@ -362,7 +402,7 @@ document.addEventListener('paste', event => {
   const text = event.clipboardData?.getData('text/plain') ?? ''
   if (!text.trim()) return
   event.preventDefault()
-  if (viewing === 'mine') return toast(ui().selectCellFirst)
+  if (viewing === 'mine' && !isBlank(history().current)) return toast(ui().selectCellFirst)
   const problem = replaceFromText(text)
   if (problem) toast(problem, 'danger')
 })
@@ -386,7 +426,6 @@ document.addEventListener('visibilitychange', () => {
 })
 
 onLang(() => {
-  // 没动过的示例跟着语言换样品名，改过的保留原样。
   if (!sampleTouched) sampleHistory = new History(ironSample())
   closeDialog()
   build()
@@ -409,15 +448,15 @@ if (draft.state === 'failed') toast(ui().draftFailed, 'danger')
 startOffline({
   status(text) {
     offlineText = text
-    footer.offline(text())
+    save.offline(text())
   },
   retry(action) {
     offlineRetry = action
-    footer.offlineRetry(action)
+    save.offlineRetry(action)
   },
   update(action) {
     offlineUpdate = action
-    footer.offlineUpdate(action)
+    save.offlineUpdate(action)
   },
   canRefresh: () => !autosave.pending,
 })

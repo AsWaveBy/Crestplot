@@ -102,6 +102,12 @@ function isUnknownBlank(row: UnknownRow): boolean {
     && row.dilutedAnswer === ''
 }
 
+/** 整张表都还没填过数字。 */
+export function isBlank(sheet: Sheet): boolean {
+  return sheet.standards.rows.every(row => row.cells.every(cell => !cell.trim()))
+    && sheet.unknowns.every(row => !row.answer.trim() && row.readings.every(reading => !reading.trim()))
+}
+
 export function emptySheet(): Sheet {
   return {
     kind: 'personal',
